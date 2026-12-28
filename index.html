@@ -1130,7 +1130,7 @@
     // 깃허브에 저장(Commit)하면 모든 직원의 일정·연차·현장·파일이 실시간 공유됩니다.
     // =========================================================================
     const SUPABASE_URL = 'https://anwnjghozjzykbkjlapp.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_OjKM2E7lzYuLkj8Aws5DRw_KJiRlK_W';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFud25qZ2hvemp6eWtia2psYXBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MjQ4NTIsImV4cCI6MjExNDAwMDg1Mn0.oahwJPtI2A9gDbsEU9qRo73TJEFs_Eb09MjJGMHhR-U';
     const SUPABASE_STATE_ROW_ID = 'sungwon_main_v1';
     const SUPABASE_STORAGE_BUCKET = 'site-files';
     const CLOUD_CFG_KEY = 'sungwon_tab_cloud_cfg_v1';
@@ -1409,6 +1409,7 @@
       let channel = null;
       let pushTimer = null;
       let isConnected = false;
+      let lastCloudError = '';
 
       function getEffectiveConfig() {
         if (SUPABASE_URL && SUPABASE_ANON_KEY) {
@@ -1444,6 +1445,9 @@
           mode === 'error' ? 'bg-[#B83B3B]' :
           'bg-[#9AA5B1]'
         );
+        badge.title = mode === 'error' && lastCloudError
+          ? `클라우드 오류 상세: ${lastCloudError} (클릭해 확인)`
+          : '실시간 클라우드 동기화 상태';
       }
 
       function applyRemoteData(data, silent = false) {
@@ -1487,6 +1491,8 @@
             .eq('id', SUPABASE_STATE_ROW_ID)
             .maybeSingle();
           if (error) {
+            console.error('[CloudSync pullNow error]', error);
+            lastCloudError = `${error.code || ''} ${error.message || '인증/권한 오류'}`.trim();
             setStatusUI('error', '동기화 오류');
             return false;
           }
@@ -1514,8 +1520,11 @@
             .from('portal_state')
             .upsert({ id: SUPABASE_STATE_ROW_ID, data: wrapped, updated_at: new Date().toISOString() }, { onConflict: 'id' });
           if (error) {
+            console.error('[CloudSync pushNow error]', error);
+            lastCloudError = `${error.code || ''} ${error.message || '저장 권한 오류'}`.trim();
             setStatusUI('error', '저장 오류');
           } else {
+            lastCloudError = '';
             setStatusUI('live', '실시간 공유됨');
           }
         } catch (e) {
@@ -1601,6 +1610,7 @@
         downloadFile,
         deleteFile,
         getEffectiveConfig,
+        getLastError: () => lastCloudError,
         isActive: () => isConnected && !!sb
       };
     })();
@@ -6833,6 +6843,22 @@
         CloudSync.pullNow(true);
       }
     });
+
+    const syncBadgeEl = document.getElementById('cloudSyncBadge');
+    if (syncBadgeEl) {
+      syncBadgeEl.style.cursor = 'pointer';
+      syncBadgeEl.addEventListener('click', () => {
+        const err = CloudSync.getLastError();
+        if (err) {
+          showToast(`동기화 오류 원인: ${err}`, 'error');
+        } else if (CloudSync.isActive()) {
+          CloudSync.pullNow(true);
+          showToast('클라우드 최신 데이터를 다시 불러왔습니다.', 'success');
+        } else {
+          showToast('현재 로컬 저장 모드입니다.', 'info');
+        }
+      });
+    }
 
     // Boot
     loadState();
